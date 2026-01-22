@@ -1,16 +1,21 @@
 package com.example.stationtraininc
 
+import android.media.AudioManager
+import android.media.ToneGenerator
 import android.os.Bundle
 import android.view.WindowManager
 import android.widget.NumberPicker
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -99,7 +104,6 @@ private fun SetupScreen(
     ) {
         Text("Station Trainer", fontSize = 20.sp)
 
-        // 2 filas x 2 columnas
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -162,8 +166,7 @@ private fun PickerCardHorizontal(
     onValueChange: (Int) -> Unit
 ) {
     Card(
-        modifier = modifier
-            .height(150.dp), // 👈 más alto para que la rueda se vea “bien”
+        modifier = modifier.height(150.dp),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
     ) {
         Row(
@@ -172,26 +175,23 @@ private fun PickerCardHorizontal(
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Label a la izquierda, con un ancho fijo para que quede alineado y cerca
             Text(
                 text = label,
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.width(92.dp)
             )
 
-            Spacer(modifier = Modifier.width(8.dp)) // 👈 separación pequeña (más “pegado”)
+            Spacer(modifier = Modifier.width(8.dp))
 
-            // La rueda justo a continuación (sin empujarla al extremo derecho)
             NumberPickerWheel(
                 value = value,
                 range = range,
                 onValueChange = onValueChange,
                 modifier = Modifier
-                    .height(130.dp) // 👈 rueda más alta
+                    .height(130.dp)
                     .width(120.dp)
             )
 
-            // Si sobra espacio en la card, lo absorbemos aquí sin separar label/rueda
             Spacer(modifier = Modifier.weight(1f))
         }
     }
@@ -241,6 +241,23 @@ private fun WorkoutScreen(
         onDispose { activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
     }
 
+    // ✅ Sonido (simple) con ToneGenerator
+    val toneGen = remember { ToneGenerator(AudioManager.STREAM_MUSIC, 100) }
+    DisposableEffect(Unit) {
+        onDispose { toneGen.release() }
+    }
+
+    fun beepShort() {
+        toneGen.stopTone()
+        toneGen.startTone(ToneGenerator.TONE_PROP_BEEP, 120)
+    }
+
+    fun beepLong() {
+        toneGen.stopTone()
+        // tono distinto + duración 1s
+        toneGen.startTone(ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD, 1000)
+    }
+
     var phase by remember { mutableStateOf(Phase.TRAINING) }
     var isRunning by remember { mutableStateOf(true) }
 
@@ -249,10 +266,22 @@ private fun WorkoutScreen(
 
     var remainingSeconds by remember { mutableStateOf(trainingSeconds) }
 
+    // Timer + pitidos
     LaunchedEffect(isRunning) {
         while (isRunning && phase != Phase.FINISHED) {
             delay(1000)
+
             remainingSeconds -= 1
+
+            // cortos en 3,2,1
+            if (remainingSeconds == 3 || remainingSeconds == 2 || remainingSeconds == 1) {
+                beepShort()
+            }
+
+            // largo cuando llega a 0 (una sola vez)
+            if (remainingSeconds == 0) {
+                beepLong()
+            }
 
             if (remainingSeconds <= 0) {
                 when (phase) {
@@ -285,62 +314,115 @@ private fun WorkoutScreen(
         }
     }
 
-    Column(
+    // Colores fuertes (para verlo desde lejos)
+    val redTraining = Color(0xFFE53935)
+    val greenRest = Color(0xFF43A047)
+    val yellowWarn = Color(0xFFFFEB3B)
+    val darkText = Color(0xFF111111)
+    val lightText = Color(0xFFFFFFFF)
+
+    val isWarn = phase != Phase.FINISHED && remainingSeconds in 1..3
+
+    val bgColor = when {
+        phase == Phase.FINISHED -> Color(0xFF101010)
+        isWarn -> yellowWarn
+        phase == Phase.TRAINING -> redTraining
+        else -> greenRest
+    }
+
+    val fgColor = when {
+        phase == Phase.FINISHED -> lightText
+        isWarn -> darkText
+        else -> lightText
+    }
+
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .padding(20.dp),
-        verticalArrangement = Arrangement.SpaceBetween
+            .background(bgColor)
+            .padding(20.dp)
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text("Round $currentRound/$totalRounds", style = MaterialTheme.typography.bodySmall)
-            Text("Station $currentStation/$totalStations", style = MaterialTheme.typography.bodySmall)
+            Text(
+                "Round $currentRound/$totalRounds",
+                fontSize = 32.sp,
+                fontWeight = FontWeight.Bold,
+                color = fgColor
+            )
+            Text(
+                "Station $currentStation/$totalStations",
+                fontSize = 32.sp,
+                fontWeight = FontWeight.Bold,
+                color = fgColor
+            )
         }
 
         Column(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.align(Alignment.Center),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            val stateText = when (phase) {
+                Phase.TRAINING -> "TRAINING"
+                Phase.REST -> "REST"
+                Phase.FINISHED -> "FINISHED"
+            }
+
             Text(
-                text = when (phase) {
-                    Phase.TRAINING -> "Training"
-                    Phase.REST -> "Rest"
-                    Phase.FINISHED -> "Finished"
-                },
-                style = MaterialTheme.typography.titleMedium
+                text = stateText,
+                fontSize = 56.sp,
+                fontWeight = FontWeight.Black,
+                color = fgColor
             )
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(18.dp))
 
+            // ✅ Solo aumento el tiempo restante
             Text(
                 text = when (phase) {
                     Phase.FINISHED -> "🎉"
                     else -> remainingSeconds.toString()
                 },
-                fontSize = 96.sp
+                fontSize = 260.sp,
+                fontWeight = FontWeight.Black,
+                color = fgColor,
+                lineHeight = 260.sp
             )
         }
 
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             val pauseEnabled = phase != Phase.FINISHED
             Button(
                 onClick = { isRunning = !isRunning },
                 enabled = pauseEnabled,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier
+                    .weight(1f)
+                    .height(64.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color(0xFF000000).copy(alpha = 0.25f),
+                    contentColor = fgColor
+                )
             ) {
-                Text(if (isRunning) "Pause" else "Resume")
+                Text(if (isRunning) "Pause" else "Resume", fontSize = 22.sp, fontWeight = FontWeight.Bold)
             }
 
             OutlinedButton(
                 onClick = onStop,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier
+                    .weight(1f)
+                    .height(64.dp),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = fgColor)
             ) {
-                Text("Stop")
+                Text("Stop", fontSize = 22.sp, fontWeight = FontWeight.Bold)
             }
         }
     }
