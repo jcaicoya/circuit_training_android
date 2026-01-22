@@ -1,5 +1,6 @@
 package com.example.stationtraininc
 
+
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -12,6 +13,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -19,22 +26,70 @@ class MainActivity : ComponentActivity() {
         setContent {
             MaterialTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {
-                    SetupScreen()
+                    AppNav()
                 }
             }
         }
     }
 }
 
+private object Routes {
+    const val SETUP = "setup"
+    const val WORKOUT = "workout"
+}
+
 @Composable
-private fun SetupScreen() {
-    // Guardamos el texto tal como lo escribe el usuario (más fácil para TextField)
+private fun AppNav() {
+    val navController = rememberNavController()
+
+    NavHost(
+        navController = navController,
+        startDestination = Routes.SETUP
+    ) {
+        composable(Routes.SETUP) {
+            SetupScreen(
+                onStart = { rounds, stations, trainingSec, restSec ->
+                    navController.navigate(
+                        "${Routes.WORKOUT}?rounds=$rounds&stations=$stations&training=$trainingSec&rest=$restSec"
+                    )
+                }
+            )
+        }
+
+        composable(
+            route = "${Routes.WORKOUT}?rounds={rounds}&stations={stations}&training={training}&rest={rest}",
+            arguments = listOf(
+                navArgument("rounds") { type = NavType.IntType },
+                navArgument("stations") { type = NavType.IntType },
+                navArgument("training") { type = NavType.IntType },
+                navArgument("rest") { type = NavType.IntType }
+            )
+        ) { backStackEntry ->
+            val rounds = backStackEntry.arguments?.getInt("rounds") ?: 3
+            val stations = backStackEntry.arguments?.getInt("stations") ?: 6
+            val training = backStackEntry.arguments?.getInt("training") ?: 30
+            val rest = backStackEntry.arguments?.getInt("rest") ?: 18
+
+            WorkoutScreen(
+                totalRounds = rounds,
+                totalStations = stations,
+                trainingSeconds = training,
+                restSeconds = rest,
+                onStop = { navController.popBackStack() } // vuelve al setup
+            )
+        }
+    }
+}
+
+@Composable
+private fun SetupScreen(
+    onStart: (rounds: Int, stations: Int, trainingSec: Int, restSec: Int) -> Unit
+) {
     var roundsText by remember { mutableStateOf("3") }
     var stationsText by remember { mutableStateOf("6") }
     var trainingText by remember { mutableStateOf("30") }
     var restText by remember { mutableStateOf("18") }
 
-    // Helpers: convierten a int con mínimo 1
     fun parseMin1(value: String): Int {
         val n = value.toIntOrNull() ?: 1
         return if (n < 1) 1 else n
@@ -53,39 +108,15 @@ private fun SetupScreen() {
     ) {
         Text("Station Trainer", fontSize = 22.sp)
 
-        NumberField(
-            label = "Rounds",
-            value = roundsText,
-            onValueChange = { roundsText = it.onlyDigitsOrEmpty() }
-        )
-
-        NumberField(
-            label = "Stations",
-            value = stationsText,
-            onValueChange = { stationsText = it.onlyDigitsOrEmpty() }
-        )
-
-        NumberField(
-            label = "Training (seconds)",
-            value = trainingText,
-            onValueChange = { trainingText = it.onlyDigitsOrEmpty() }
-        )
-
-        NumberField(
-            label = "Rest (seconds)",
-            value = restText,
-            onValueChange = { restText = it.onlyDigitsOrEmpty() }
-        )
+        NumberField("Rounds", roundsText) { roundsText = it.onlyDigitsOrEmpty() }
+        NumberField("Stations", stationsText) { stationsText = it.onlyDigitsOrEmpty() }
+        NumberField("Training (seconds)", trainingText) { trainingText = it.onlyDigitsOrEmpty() }
+        NumberField("Rest (seconds)", restText) { restText = it.onlyDigitsOrEmpty() }
 
         Spacer(modifier = Modifier.height(10.dp))
 
         Button(
-            onClick = {
-                // Por ahora: más adelante aquí navegaremos a "modo ejercicio"
-                // y arrancaremos la lógica con estos valores.
-                // (De momento, con esto ya tienes los valores limpios.)
-                println("START -> rounds=$rounds stations=$stations training=$training rest=$rest")
-            },
+            onClick = { onStart(rounds, stations, training, rest) },
             modifier = Modifier
                 .fillMaxWidth()
                 .height(52.dp)
@@ -93,7 +124,6 @@ private fun SetupScreen() {
             Text("Start", fontSize = 18.sp)
         }
 
-        // Indicador simple para ver que se parsea bien (puedes borrarlo luego)
         Text(
             text = "Current: Rounds=$rounds, Stations=$stations, Training=$training, Rest=$rest",
             style = MaterialTheme.typography.bodySmall
@@ -115,6 +145,149 @@ private fun NumberField(
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
         modifier = Modifier.fillMaxWidth()
     )
+}
+
+private enum class Phase { TRAINING, REST, FINISHED }
+
+@Composable
+private fun WorkoutScreen(
+    totalRounds: Int,
+    totalStations: Int,
+    trainingSeconds: Int,
+    restSeconds: Int,
+    onStop: () -> Unit
+) {
+    var phase by remember { mutableStateOf(Phase.TRAINING) }
+    var isRunning by remember { mutableStateOf(true) }
+
+    var currentRound by remember { mutableStateOf(1) }
+    var currentStation by remember { mutableStateOf(1) }
+
+    var remainingSeconds by remember { mutableStateOf(trainingSeconds) }
+
+    // Tick cada segundo mientras esté corriendo y no esté acabado
+    LaunchedEffect(isRunning, phase, currentRound, currentStation) {
+        if (!isRunning) return@LaunchedEffect
+        if (phase == Phase.FINISHED) return@LaunchedEffect
+
+        while (isRunning && phase != Phase.FINISHED) {
+            delay(1000)
+
+            if (remainingSeconds > 1) {
+                remainingSeconds -= 1
+                continue
+            }
+
+            // remainingSeconds está en 1 -> al siguiente tick llega a 0 y cambiamos estado
+            remainingSeconds = 0
+
+            when (phase) {
+                Phase.TRAINING -> {
+                    phase = Phase.REST
+                    remainingSeconds = restSeconds
+                }
+
+                Phase.REST -> {
+                    // Avanzar estación / round
+                    if (currentStation < totalStations) {
+                        currentStation += 1
+                        phase = Phase.TRAINING
+                        remainingSeconds = trainingSeconds
+                    } else {
+                        // Fin de estaciones del round actual
+                        if (currentRound < totalRounds) {
+                            currentRound += 1
+                            currentStation = 1
+                            phase = Phase.TRAINING
+                            remainingSeconds = trainingSeconds
+                        } else {
+                            // Fin total
+                            phase = Phase.FINISHED
+                            isRunning = false
+                        }
+                    }
+                }
+
+                Phase.FINISHED -> Unit
+            }
+        }
+    }
+
+    // UI
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(20.dp),
+        verticalArrangement = Arrangement.SpaceBetween
+    ) {
+        // Top info
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text("Round $currentRound/$totalRounds", style = MaterialTheme.typography.bodySmall)
+            Text("Station $currentStation/$totalStations", style = MaterialTheme.typography.bodySmall)
+        }
+
+        // Center timer
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = when (phase) {
+                    Phase.TRAINING -> "Training"
+                    Phase.REST -> "Rest"
+                    Phase.FINISHED -> "Finished"
+                },
+                style = MaterialTheme.typography.titleMedium
+            )
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Text(
+                text = when (phase) {
+                    Phase.FINISHED -> "🎉"
+                    else -> remainingSeconds.toString()
+                },
+                fontSize = 96.sp
+            )
+        }
+
+        // Bottom controls
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            val pauseEnabled = phase != Phase.FINISHED
+            Button(
+                onClick = { isRunning = !isRunning },
+                enabled = pauseEnabled,
+                modifier = Modifier.weight(1f)
+            ) {
+                Text(if (isRunning) "Pause" else "Resume")
+            }
+
+            OutlinedButton(
+                onClick = onStop,
+                modifier = Modifier.weight(1f)
+            ) {
+                Text("Stop")
+            }
+        }
+    }
+
+    if (phase == Phase.FINISHED) {
+        // Simple overlay al terminar
+        AlertDialog(
+            onDismissRequest = { /* no */ },
+            confirmButton = {
+                Button(onClick = onStop) { Text("Back to setup") }
+            },
+            title = { Text("Entrenamiento completado") },
+            text = { Text("Has terminado $totalRounds rounds × $totalStations estaciones.") }
+        )
+    }
 }
 
 /**
