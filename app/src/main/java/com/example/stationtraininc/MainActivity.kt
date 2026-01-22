@@ -1,9 +1,12 @@
 package com.example.stationtraininc
 
+import android.content.Context
+import android.content.ContextWrapper
 import android.media.AudioManager
 import android.media.ToneGenerator
 import android.os.Bundle
 import android.view.WindowManager
+import android.widget.EditText
 import android.widget.NumberPicker
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -44,9 +47,19 @@ private object Routes {
     const val WORKOUT = "workout"
 }
 
+private data class WorkoutConfig(
+    val rounds: Int = 3,
+    val stations: Int = 6,
+    val training: Int = 30,
+    val rest: Int = 18
+)
+
 @Composable
 private fun AppNav() {
     val navController = rememberNavController()
+
+    // “Foto” persistente durante la vida de la app (no al reiniciar)
+    var lastUsedConfig by remember { mutableStateOf(WorkoutConfig()) }
 
     NavHost(
         navController = navController,
@@ -54,9 +67,11 @@ private fun AppNav() {
     ) {
         composable(Routes.SETUP) {
             SetupScreen(
-                onStart = { rounds, stations, trainingSec, restSec ->
+                initialConfig = lastUsedConfig,
+                onStart = { snapshot ->
+                    lastUsedConfig = snapshot
                     navController.navigate(
-                        "${Routes.WORKOUT}?rounds=$rounds&stations=$stations&training=$trainingSec&rest=$restSec"
+                        "${Routes.WORKOUT}?rounds=${snapshot.rounds}&stations=${snapshot.stations}&training=${snapshot.training}&rest=${snapshot.rest}"
                     )
                 }
             )
@@ -89,70 +104,77 @@ private fun AppNav() {
 
 @Composable
 private fun SetupScreen(
-    onStart: (rounds: Int, stations: Int, trainingSec: Int, restSec: Int) -> Unit
+    initialConfig: WorkoutConfig,
+    onStart: (WorkoutConfig) -> Unit
 ) {
-    var rounds by remember { mutableIntStateOf(3) }
-    var stations by remember { mutableIntStateOf(6) }
-    var training by remember { mutableIntStateOf(30) }
-    var rest by remember { mutableIntStateOf(18) }
+    var draft by remember { mutableStateOf(initialConfig) }
+
+    // Al volver al Setup, reinicia el borrador con la última “foto”
+    LaunchedEffect(initialConfig) {
+        draft = initialConfig
+    }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Text("Station Trainer", fontSize = 20.sp)
+        Text(
+            "Station Trainer",
+            fontSize = 30.sp,
+            fontWeight = FontWeight.Black
+        )
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             PickerCardHorizontal(
                 modifier = Modifier.weight(1f),
                 label = "Rounds",
-                value = rounds,
+                value = draft.rounds,
                 range = 1..20,
-                onValueChange = { rounds = it }
+                onValueChange = { draft = draft.copy(rounds = it) }
             )
             PickerCardHorizontal(
                 modifier = Modifier.weight(1f),
                 label = "Stations",
-                value = stations,
+                value = draft.stations,
                 range = 1..30,
-                onValueChange = { stations = it }
+                onValueChange = { draft = draft.copy(stations = it) }
             )
         }
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             PickerCardHorizontal(
                 modifier = Modifier.weight(1f),
                 label = "Training",
-                value = training,
+                value = draft.training,
                 range = 1..600,
-                onValueChange = { training = it }
+                onValueChange = { draft = draft.copy(training = it) }
             )
             PickerCardHorizontal(
                 modifier = Modifier.weight(1f),
                 label = "Rest",
-                value = rest,
+                value = draft.rest,
                 range = 1..600,
-                onValueChange = { rest = it }
+                onValueChange = { draft = draft.copy(rest = it) }
             )
         }
 
         Spacer(modifier = Modifier.weight(1f))
 
         Button(
-            onClick = { onStart(rounds, stations, training, rest) },
+            onClick = { onStart(draft) },
             modifier = Modifier
                 .fillMaxWidth()
-                .height(52.dp)
+                .height(66.dp)
         ) {
-            Text("Start", fontSize = 18.sp)
+            Text("Start", fontSize = 24.sp, fontWeight = FontWeight.Bold)
         }
     }
 }
@@ -166,30 +188,32 @@ private fun PickerCardHorizontal(
     onValueChange: (Int) -> Unit
 ) {
     Card(
-        modifier = modifier.height(150.dp),
+        modifier = modifier.height(200.dp),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
                 text = label,
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.width(92.dp)
+                fontSize = 26.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.width(130.dp)
             )
 
-            Spacer(modifier = Modifier.width(8.dp))
+            Spacer(modifier = Modifier.width(10.dp))
 
             NumberPickerWheel(
                 value = value,
                 range = range,
                 onValueChange = onValueChange,
+                textSizeSp = 26f,
                 modifier = Modifier
-                    .height(130.dp)
-                    .width(120.dp)
+                    .height(175.dp)
+                    .width(160.dp)
             )
 
             Spacer(modifier = Modifier.weight(1f))
@@ -202,6 +226,7 @@ private fun NumberPickerWheel(
     value: Int,
     range: IntRange,
     onValueChange: (Int) -> Unit,
+    textSizeSp: Float,
     modifier: Modifier = Modifier
 ) {
     AndroidView(
@@ -213,6 +238,9 @@ private fun NumberPickerWheel(
                 wrapSelectorWheel = false
                 descendantFocusability = NumberPicker.FOCUS_BLOCK_DESCENDANTS
                 this.value = value
+
+                setNumberPickerTextSize(this, textSizeSp)
+
                 setOnValueChangedListener { _, _, newVal -> onValueChange(newVal) }
             }
         },
@@ -220,8 +248,20 @@ private fun NumberPickerWheel(
             if (picker.minValue != range.first) picker.minValue = range.first
             if (picker.maxValue != range.last) picker.maxValue = range.last
             if (picker.value != value) picker.value = value
+            setNumberPickerTextSize(picker, textSizeSp)
         }
     )
+}
+
+private fun setNumberPickerTextSize(picker: NumberPicker, textSizeSp: Float) {
+    for (i in 0 until picker.childCount) {
+        val child = picker.getChildAt(i)
+        if (child is EditText) {
+            child.textSize = textSizeSp
+            child.isFocusable = false
+            child.isFocusableInTouchMode = false
+        }
+    }
 }
 
 private enum class Phase { TRAINING, REST, FINISHED }
@@ -234,14 +274,17 @@ private fun WorkoutScreen(
     restSeconds: Int,
     onStop: () -> Unit
 ) {
-    // Mantener pantalla encendida mientras estamos en modo ejercicio
-    val activity = LocalContext.current as? ComponentActivity
+    // Obtener Activity de forma robusta
+    val context = LocalContext.current
+    val activity = remember(context) { context.findActivity() }
+
+    // Mantener pantalla encendida
     DisposableEffect(Unit) {
         activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         onDispose { activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
     }
 
-    // ✅ Sonido (simple) con ToneGenerator
+    // Sonido con ToneGenerator
     val toneGen = remember { ToneGenerator(AudioManager.STREAM_MUSIC, 100) }
     DisposableEffect(Unit) {
         onDispose { toneGen.release() }
@@ -254,17 +297,18 @@ private fun WorkoutScreen(
 
     fun beepLong() {
         toneGen.stopTone()
-        // tono distinto + duración 1s
         toneGen.startTone(ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD, 1000)
     }
 
-    var phase by remember { mutableStateOf(Phase.TRAINING) }
+    // ✅ NUEVO: empezamos en REST
+    var phase by remember { mutableStateOf(Phase.REST) }
     var isRunning by remember { mutableStateOf(true) }
 
     var currentRound by remember { mutableStateOf(1) }
     var currentStation by remember { mutableStateOf(1) }
 
-    var remainingSeconds by remember { mutableStateOf(trainingSeconds) }
+    // ✅ NUEVO: el contador inicial es restSeconds
+    var remainingSeconds by remember { mutableStateOf(restSeconds) }
 
     // Timer + pitidos
     LaunchedEffect(isRunning) {
@@ -273,38 +317,40 @@ private fun WorkoutScreen(
 
             remainingSeconds -= 1
 
-            // cortos en 3,2,1
             if (remainingSeconds == 3 || remainingSeconds == 2 || remainingSeconds == 1) {
                 beepShort()
             }
-
-            // largo cuando llega a 0 (una sola vez)
             if (remainingSeconds == 0) {
                 beepLong()
             }
 
             if (remainingSeconds <= 0) {
                 when (phase) {
-                    Phase.TRAINING -> {
-                        phase = Phase.REST
-                        remainingSeconds = restSeconds
+                    Phase.REST -> {
+                        // Rest terminado -> empieza entrenamiento (misma estación/round)
+                        phase = Phase.TRAINING
+                        remainingSeconds = trainingSeconds
                     }
 
-                    Phase.REST -> {
-                        if (currentStation < totalStations) {
-                            currentStation += 1
-                            phase = Phase.TRAINING
-                            remainingSeconds = trainingSeconds
+                    Phase.TRAINING -> {
+                        // Entrenamiento terminado -> si era el último, finalizamos; si no, avanzamos y descansamos
+                        val isLastStation = currentStation == totalStations
+                        val isLastRound = currentRound == totalRounds
+
+                        if (isLastStation && isLastRound) {
+                            phase = Phase.FINISHED
+                            isRunning = false
                         } else {
-                            if (currentRound < totalRounds) {
+                            // Avanzar estación/round
+                            if (currentStation < totalStations) {
+                                currentStation += 1
+                            } else {
                                 currentRound += 1
                                 currentStation = 1
-                                phase = Phase.TRAINING
-                                remainingSeconds = trainingSeconds
-                            } else {
-                                phase = Phase.FINISHED
-                                isRunning = false
                             }
+
+                            phase = Phase.REST
+                            remainingSeconds = restSeconds
                         }
                     }
 
@@ -314,7 +360,7 @@ private fun WorkoutScreen(
         }
     }
 
-    // Colores fuertes (para verlo desde lejos)
+    // Colores fuertes
     val redTraining = Color(0xFFE53935)
     val greenRest = Color(0xFF43A047)
     val yellowWarn = Color(0xFFFFEB3B)
@@ -381,7 +427,6 @@ private fun WorkoutScreen(
 
             Spacer(modifier = Modifier.height(18.dp))
 
-            // ✅ Solo aumento el tiempo restante
             Text(
                 text = when (phase) {
                     Phase.FINISHED -> "🎉"
@@ -435,4 +480,16 @@ private fun WorkoutScreen(
             text = { Text("Has terminado $totalRounds rounds × $totalStations estaciones.") }
         )
     }
+}
+
+/**
+ * Busca una Activity recorriendo ContextWrappers.
+ */
+private fun Context.findActivity(): ComponentActivity? {
+    var ctx = this
+    while (ctx is ContextWrapper) {
+        if (ctx is ComponentActivity) return ctx
+        ctx = ctx.baseContext
+    }
+    return null
 }
