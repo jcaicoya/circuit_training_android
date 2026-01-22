@@ -1,7 +1,7 @@
 package com.example.stationtraininc
 
-
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
@@ -10,6 +10,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -157,6 +158,15 @@ private fun WorkoutScreen(
     restSeconds: Int,
     onStop: () -> Unit
 ) {
+    // ✅ Mantener pantalla encendida mientras estamos en modo ejercicio
+    val activity = LocalContext.current as? ComponentActivity
+    DisposableEffect(Unit) {
+        activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        onDispose {
+            activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
+
     var phase by remember { mutableStateOf(Phase.TRAINING) }
     var isRunning by remember { mutableStateOf(true) }
 
