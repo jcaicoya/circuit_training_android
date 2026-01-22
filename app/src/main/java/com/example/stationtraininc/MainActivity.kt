@@ -1,21 +1,19 @@
 package com.example.stationtraininc
 
-import android.media.AudioManager
-import android.media.ToneGenerator
 import android.os.Bundle
 import android.view.WindowManager
+import android.widget.NumberPicker
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -78,7 +76,7 @@ private fun AppNav() {
                 totalStations = stations,
                 trainingSeconds = training,
                 restSeconds = rest,
-                onStop = { navController.popBackStack() } // vuelve al setup
+                onStop = { navController.popBackStack() }
             )
         }
     }
@@ -88,35 +86,61 @@ private fun AppNav() {
 private fun SetupScreen(
     onStart: (rounds: Int, stations: Int, trainingSec: Int, restSec: Int) -> Unit
 ) {
-    var roundsText by remember { mutableStateOf("3") }
-    var stationsText by remember { mutableStateOf("6") }
-    var trainingText by remember { mutableStateOf("30") }
-    var restText by remember { mutableStateOf("18") }
-
-    fun parseMin1(value: String): Int {
-        val n = value.toIntOrNull() ?: 1
-        return if (n < 1) 1 else n
-    }
-
-    val rounds = parseMin1(roundsText)
-    val stations = parseMin1(stationsText)
-    val training = parseMin1(trainingText)
-    val rest = parseMin1(restText)
+    var rounds by remember { mutableIntStateOf(3) }
+    var stations by remember { mutableIntStateOf(6) }
+    var training by remember { mutableIntStateOf(30) }
+    var rest by remember { mutableIntStateOf(18) }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text("Station Trainer", fontSize = 22.sp)
+        Text("Station Trainer", fontSize = 20.sp)
 
-        NumberField("Rounds", roundsText) { roundsText = it.onlyDigitsOrEmpty() }
-        NumberField("Stations", stationsText) { stationsText = it.onlyDigitsOrEmpty() }
-        NumberField("Training (seconds)", trainingText) { trainingText = it.onlyDigitsOrEmpty() }
-        NumberField("Rest (seconds)", restText) { restText = it.onlyDigitsOrEmpty() }
+        // 2 filas x 2 columnas
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            PickerCardHorizontal(
+                modifier = Modifier.weight(1f),
+                label = "Rounds",
+                value = rounds,
+                range = 1..20,
+                onValueChange = { rounds = it }
+            )
+            PickerCardHorizontal(
+                modifier = Modifier.weight(1f),
+                label = "Stations",
+                value = stations,
+                range = 1..30,
+                onValueChange = { stations = it }
+            )
+        }
 
-        Spacer(modifier = Modifier.height(10.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            PickerCardHorizontal(
+                modifier = Modifier.weight(1f),
+                label = "Training",
+                value = training,
+                range = 1..600,
+                onValueChange = { training = it }
+            )
+            PickerCardHorizontal(
+                modifier = Modifier.weight(1f),
+                label = "Rest",
+                value = rest,
+                range = 1..600,
+                onValueChange = { rest = it }
+            )
+        }
+
+        Spacer(modifier = Modifier.weight(1f))
 
         Button(
             onClick = { onStart(rounds, stations, training, rest) },
@@ -126,27 +150,77 @@ private fun SetupScreen(
         ) {
             Text("Start", fontSize = 18.sp)
         }
-
-        Text(
-            text = "Current: Rounds=$rounds, Stations=$stations, Training=$training, Rest=$rest",
-            style = MaterialTheme.typography.bodySmall
-        )
     }
 }
 
 @Composable
-private fun NumberField(
+private fun PickerCardHorizontal(
+    modifier: Modifier = Modifier,
     label: String,
-    value: String,
-    onValueChange: (String) -> Unit
+    value: Int,
+    range: IntRange,
+    onValueChange: (Int) -> Unit
 ) {
-    OutlinedTextField(
-        value = value,
-        onValueChange = onValueChange,
-        label = { Text(label) },
-        singleLine = true,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-        modifier = Modifier.fillMaxWidth()
+    Card(
+        modifier = modifier
+            .height(150.dp), // 👈 más alto para que la rueda se vea “bien”
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            // Label a la izquierda, con un ancho fijo para que quede alineado y cerca
+            Text(
+                text = label,
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.width(92.dp)
+            )
+
+            Spacer(modifier = Modifier.width(8.dp)) // 👈 separación pequeña (más “pegado”)
+
+            // La rueda justo a continuación (sin empujarla al extremo derecho)
+            NumberPickerWheel(
+                value = value,
+                range = range,
+                onValueChange = onValueChange,
+                modifier = Modifier
+                    .height(130.dp) // 👈 rueda más alta
+                    .width(120.dp)
+            )
+
+            // Si sobra espacio en la card, lo absorbemos aquí sin separar label/rueda
+            Spacer(modifier = Modifier.weight(1f))
+        }
+    }
+}
+
+@Composable
+private fun NumberPickerWheel(
+    value: Int,
+    range: IntRange,
+    onValueChange: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    AndroidView(
+        modifier = modifier,
+        factory = { context ->
+            NumberPicker(context).apply {
+                minValue = range.first
+                maxValue = range.last
+                wrapSelectorWheel = false
+                descendantFocusability = NumberPicker.FOCUS_BLOCK_DESCENDANTS
+                this.value = value
+                setOnValueChangedListener { _, _, newVal -> onValueChange(newVal) }
+            }
+        },
+        update = { picker ->
+            if (picker.minValue != range.first) picker.minValue = range.first
+            if (picker.maxValue != range.last) picker.maxValue = range.last
+            if (picker.value != value) picker.value = value
+        }
     )
 }
 
@@ -164,24 +238,7 @@ private fun WorkoutScreen(
     val activity = LocalContext.current as? ComponentActivity
     DisposableEffect(Unit) {
         activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        onDispose {
-            activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        }
-    }
-
-    // Generador de tonos (pitidos). Se libera al salir de la pantalla.
-    val toneGen = remember { ToneGenerator(AudioManager.STREAM_MUSIC, 100) }
-    DisposableEffect(Unit) {
-        onDispose { toneGen.release() }
-    }
-
-    fun beepShort() {
-        toneGen.startTone(ToneGenerator.TONE_PROP_BEEP, 120) // corto
-    }
-
-    fun beepLong() {
-        // largo y de otro tono; si este no te gusta, lo cambiamos
-        toneGen.startTone(ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD, 900)
+        onDispose { activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
     }
 
     var phase by remember { mutableStateOf(Phase.TRAINING) }
@@ -192,24 +249,12 @@ private fun WorkoutScreen(
 
     var remainingSeconds by remember { mutableStateOf(trainingSeconds) }
 
-    // ✅ Un único bucle de timer (no se reinicia por cambios de estado)
     LaunchedEffect(isRunning) {
         while (isRunning && phase != Phase.FINISHED) {
             delay(1000)
+            remainingSeconds -= 1
 
-            // Decremento de 1 segundo
-            val next = remainingSeconds - 1
-            remainingSeconds = next
-
-            // Pitidos al llegar a 3,2,1
-            if (remainingSeconds == 3 || remainingSeconds == 2 || remainingSeconds == 1) {
-                beepShort()
-            }
-
-            // Al llegar a 0: pitido largo y transición de estado
             if (remainingSeconds <= 0) {
-                beepLong()
-
                 when (phase) {
                     Phase.TRAINING -> {
                         phase = Phase.REST
@@ -240,14 +285,12 @@ private fun WorkoutScreen(
         }
     }
 
-    // UI
     Column(
         modifier = Modifier
             .fillMaxSize()
             .padding(20.dp),
         verticalArrangement = Arrangement.SpaceBetween
     ) {
-        // Top info
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween
@@ -256,7 +299,6 @@ private fun WorkoutScreen(
             Text("Station $currentStation/$totalStations", style = MaterialTheme.typography.bodySmall)
         }
 
-        // Center timer
         Column(
             modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally
@@ -281,7 +323,6 @@ private fun WorkoutScreen(
             )
         }
 
-        // Bottom controls
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -307,17 +348,9 @@ private fun WorkoutScreen(
     if (phase == Phase.FINISHED) {
         AlertDialog(
             onDismissRequest = { /* no */ },
-            confirmButton = {
-                Button(onClick = onStop) { Text("Back to setup") }
-            },
+            confirmButton = { Button(onClick = onStop) { Text("Back to setup") } },
             title = { Text("Entrenamiento completado") },
             text = { Text("Has terminado $totalRounds rounds × $totalStations estaciones.") }
         )
     }
 }
-
-/**
- * Mantiene solo dígitos. Permite vacío para que el usuario pueda borrar y reescribir.
- */
-private fun String.onlyDigitsOrEmpty(): String =
-    this.filter { it.isDigit() }
