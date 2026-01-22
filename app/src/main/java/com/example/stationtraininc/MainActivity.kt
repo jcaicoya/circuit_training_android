@@ -152,17 +152,17 @@ private fun SetupScreen(
         ) {
             PickerCardHorizontal(
                 modifier = Modifier.weight(1f),
-                label = "Training",
-                value = draft.training,
-                range = 1..600,
-                onValueChange = { draft = draft.copy(training = it) }
-            )
-            PickerCardHorizontal(
-                modifier = Modifier.weight(1f),
                 label = "Rest",
                 value = draft.rest,
                 range = 1..600,
                 onValueChange = { draft = draft.copy(rest = it) }
+            )
+            PickerCardHorizontal(
+                modifier = Modifier.weight(1f),
+                label = "Training",
+                value = draft.training,
+                range = 1..600,
+                onValueChange = { draft = draft.copy(training = it) }
             )
         }
 
@@ -367,7 +367,11 @@ private fun WorkoutScreen(
     val darkText = Color(0xFF111111)
     val lightText = Color(0xFFFFFFFF)
 
-    val isWarn = phase != Phase.FINISHED && remainingSeconds in 1..3
+    // ✅ Amarillo SOLO durante descanso
+    // val isWarn = phase != Phase.FINISHED && remainingSeconds in 1..3
+    val isWarn =
+        phase == Phase.REST &&
+                remainingSeconds in 1..3
 
     val bgColor = when {
         phase == Phase.FINISHED -> Color(0xFF101010)
