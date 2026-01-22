@@ -1,5 +1,7 @@
 package com.example.stationtraininc
 
+import android.media.AudioManager
+import android.media.ToneGenerator
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -158,13 +160,28 @@ private fun WorkoutScreen(
     restSeconds: Int,
     onStop: () -> Unit
 ) {
-    // ✅ Mantener pantalla encendida mientras estamos en modo ejercicio
+    // Mantener pantalla encendida mientras estamos en modo ejercicio
     val activity = LocalContext.current as? ComponentActivity
     DisposableEffect(Unit) {
         activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         onDispose {
             activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
+    }
+
+    // Generador de tonos (pitidos). Se libera al salir de la pantalla.
+    val toneGen = remember { ToneGenerator(AudioManager.STREAM_MUSIC, 100) }
+    DisposableEffect(Unit) {
+        onDispose { toneGen.release() }
+    }
+
+    fun beepShort() {
+        toneGen.startTone(ToneGenerator.TONE_PROP_BEEP, 120) // corto
+    }
+
+    fun beepLong() {
+        // largo y de otro tono; si este no te gusta, lo cambiamos
+        toneGen.startTone(ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD, 900)
     }
 
     var phase by remember { mutableStateOf(Phase.TRAINING) }
@@ -175,50 +192,50 @@ private fun WorkoutScreen(
 
     var remainingSeconds by remember { mutableStateOf(trainingSeconds) }
 
-    // Tick cada segundo mientras esté corriendo y no esté acabado
-    LaunchedEffect(isRunning, phase, currentRound, currentStation) {
-        if (!isRunning) return@LaunchedEffect
-        if (phase == Phase.FINISHED) return@LaunchedEffect
-
+    // ✅ Un único bucle de timer (no se reinicia por cambios de estado)
+    LaunchedEffect(isRunning) {
         while (isRunning && phase != Phase.FINISHED) {
             delay(1000)
 
-            if (remainingSeconds > 1) {
-                remainingSeconds -= 1
-                continue
+            // Decremento de 1 segundo
+            val next = remainingSeconds - 1
+            remainingSeconds = next
+
+            // Pitidos al llegar a 3,2,1
+            if (remainingSeconds == 3 || remainingSeconds == 2 || remainingSeconds == 1) {
+                beepShort()
             }
 
-            // remainingSeconds está en 1 -> al siguiente tick llega a 0 y cambiamos estado
-            remainingSeconds = 0
+            // Al llegar a 0: pitido largo y transición de estado
+            if (remainingSeconds <= 0) {
+                beepLong()
 
-            when (phase) {
-                Phase.TRAINING -> {
-                    phase = Phase.REST
-                    remainingSeconds = restSeconds
-                }
+                when (phase) {
+                    Phase.TRAINING -> {
+                        phase = Phase.REST
+                        remainingSeconds = restSeconds
+                    }
 
-                Phase.REST -> {
-                    // Avanzar estación / round
-                    if (currentStation < totalStations) {
-                        currentStation += 1
-                        phase = Phase.TRAINING
-                        remainingSeconds = trainingSeconds
-                    } else {
-                        // Fin de estaciones del round actual
-                        if (currentRound < totalRounds) {
-                            currentRound += 1
-                            currentStation = 1
+                    Phase.REST -> {
+                        if (currentStation < totalStations) {
+                            currentStation += 1
                             phase = Phase.TRAINING
                             remainingSeconds = trainingSeconds
                         } else {
-                            // Fin total
-                            phase = Phase.FINISHED
-                            isRunning = false
+                            if (currentRound < totalRounds) {
+                                currentRound += 1
+                                currentStation = 1
+                                phase = Phase.TRAINING
+                                remainingSeconds = trainingSeconds
+                            } else {
+                                phase = Phase.FINISHED
+                                isRunning = false
+                            }
                         }
                     }
-                }
 
-                Phase.FINISHED -> Unit
+                    Phase.FINISHED -> Unit
+                }
             }
         }
     }
@@ -288,7 +305,6 @@ private fun WorkoutScreen(
     }
 
     if (phase == Phase.FINISHED) {
-        // Simple overlay al terminar
         AlertDialog(
             onDismissRequest = { /* no */ },
             confirmButton = {
